@@ -101,13 +101,13 @@ func (s *Service) DeleteLoopback(ctx context.Context, ifIndex uint32) error {
 	return nil
 }
 
-func (s *Service) SetInterfaceIP(ctx context.Context, ifIndex uint32, IPPrefix domain.IPWithPrefix) error {
+func (s *Service) SetInterfaceIP(ctx context.Context, ifIndex uint32, ipPrefix domain.IPWithPrefix) error {
 	req := &interfaces.SwInterfaceAddDelAddress{
 		SwIfIndex: interface_types.InterfaceIndex(ifIndex),
 		IsAdd:     true,
 		Prefix: ip_types.AddressWithPrefix{
-			Address: ip_types.NewAddress(net.ParseIP(IPPrefix.Address)),
-			Len:     IPPrefix.Prefix,
+			Address: ip_types.NewAddress(net.ParseIP(ipPrefix.Address)),
+			Len:     ipPrefix.Prefix,
 		},
 	}
 
@@ -129,7 +129,7 @@ func mapVppError(err error) error {
 	return err
 }
 
-func (s *Service) AttachACL(ctx context.Context, ifIndex uint32, aclID uint32, dir uint8) error {
+func (s *Service) AttachACL(ctx context.Context, ifIndex, aclID uint32, dir uint8) error {
 	isInput, err := aclDirToIsInput(dir)
 	if err != nil {
 		return err
@@ -150,7 +150,7 @@ func (s *Service) AttachACL(ctx context.Context, ifIndex uint32, aclID uint32, d
 	return nil
 }
 
-func (s *Service) DetachACL(ctx context.Context, ifIndex uint32, aclID uint32, dir uint8) error {
+func (s *Service) DetachACL(ctx context.Context, ifIndex, aclID uint32, dir uint8) error {
 	isInput, err := aclDirToIsInput(dir)
 	if err != nil {
 		return err

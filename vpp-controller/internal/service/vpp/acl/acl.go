@@ -2,6 +2,7 @@ package acl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/NikolayStepanov/RapidVPP/internal/domain"
@@ -15,9 +16,13 @@ type Service struct {
 	client *vpp.Client
 }
 
+func NewService(client *vpp.Client) *Service {
+	return &Service{client: client}
+}
+
 func (s *Service) Create(ctx context.Context, name string, rules []domain.ACLRule) (domain.AclID, error) {
 	if len(rules) == 0 {
-		return 0, fmt.Errorf("acl must contain at least one rule")
+		return 0, errors.New("acl must contain at least one rule")
 	}
 	vppRules, err := mapper.ConvertACLRules(rules)
 	if err != nil {
@@ -39,7 +44,7 @@ func (s *Service) Create(ctx context.Context, name string, rules []domain.ACLRul
 
 func (s *Service) Update(ctx context.Context, id domain.AclID, rules []domain.ACLRule) error {
 	if len(rules) == 0 {
-		return fmt.Errorf("acl must contain at least one rule")
+		return errors.New("acl must contain at least one rule")
 	}
 
 	vppRules, err := mapper.ConvertACLRules(rules)
@@ -96,9 +101,4 @@ func (s *Service) List(ctx context.Context) ([]domain.ACLInfo, error) {
 	}
 
 	return vpp.Dump(ctx, s.client, request, converter)
-}
-
-func NewService(client *vpp.Client) *Service {
-	return &Service{client: client}
-
 }

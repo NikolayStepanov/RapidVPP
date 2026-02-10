@@ -18,12 +18,12 @@ type Handler struct {
 	aclHandler       *acl.Handler
 }
 
-func NewHandler(info service.Info, inter service.Interface, IPServ service.IP, aclSer service.ACL) *Handler {
+func NewHandler(info service.Info, inter service.Interface, ipServ service.IP, aclSer service.ACL) *Handler {
 	handler := &Handler{
 		router:           http.NewServeMux(),
 		vppHandler:       vpp.NewHandler(info),
 		interfaceHandler: interfaces.NewHandler(inter),
-		ipHandler:        ip.NewHandler(IPServ),
+		ipHandler:        ip.NewHandler(ipServ),
 		aclHandler:       acl.NewHandler(aclSer),
 	}
 

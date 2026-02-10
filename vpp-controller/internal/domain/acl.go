@@ -6,6 +6,7 @@ type AclID uint32
 const (
 	ACLDeny   ACLAction = 0
 	ACLPermit ACLAction = 1
+	ACLPermitReflect ACLAction = 2
 )
 
 type ACLRule struct {

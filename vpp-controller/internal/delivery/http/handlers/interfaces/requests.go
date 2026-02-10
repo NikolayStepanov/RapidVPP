@@ -18,3 +18,15 @@ type DetachACLRequest struct {
 	AclId     uint32 `json:"acl_id"`
 	Direction uint8  `json:"direction"`
 }
+
+type aclActionRequest interface {
+	GetACL() (uint32, uint8)
+}
+
+func (r AttachACLRequest) GetACL() (uint32, uint8) {
+	return r.AclId, r.Direction
+}
+
+func (r DetachACLRequest) GetACL() (uint32, uint8) {
+	return r.AclId, r.Direction
+}

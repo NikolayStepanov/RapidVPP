@@ -54,11 +54,11 @@ type Services struct {
 	ACL       ACL
 }
 
-func NewServices(info Info, inter Interface, IPService IP, acl ACL) *Services {
+func NewServices(info Info, inter Interface, ipService IP, acl ACL) *Services {
 	return &Services{
 		info,
 		inter,
-		IPService,
+		ipService,
 		acl,
 	}
 }

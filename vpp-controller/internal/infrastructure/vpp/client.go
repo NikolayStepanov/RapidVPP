@@ -2,17 +2,21 @@ package vpp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"sync"
 	"time"
 
+	"github.com/NikolayStepanov/RapidVPP/internal/config"
 	"github.com/NikolayStepanov/RapidVPP/pkg/logger"
 	"go.fd.io/govpp"
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/memclnt"
 	"go.fd.io/govpp/core"
 	"go.uber.org/zap"
+	"gopkg.in/yaml.v3"
 )
 
 type Client struct {
@@ -21,10 +25,29 @@ type Client struct {
 	closed bool
 }
 
+func InitClient(vppConfig *config.VPPConfig) error{
+	configFile, err := os.Open(vppConfig.NameConfigFile)
+	if err != nil {
+		logger.Fatal("init vpp config open file", zap.Error(err))
+		return errors.New("init vpp config open file")
+	}
+	defer func(configFile *os.File) {
+		errCloseConfig := configFile.Close()
+		if errCloseConfig != nil {
+			logger.Fatal("close file error", zap.Error(errCloseConfig))
+		}
+	}(configFile)
+
+	decoder := yaml.NewDecoder(configFile)
+	if err = decoder.Decode(vppConfig); err != nil {
+		logger.Fatal("init vpp yaml decode", zap.Error(err))
+		return errors.New("init vpp yaml decode")
+	}
+	return nil
+}
+
 func NewClient(socketPath string) (*Client, error) {
-	conn, connEv, err := govpp.AsyncConnect(socketPath,
-		3,
-		time.Second)
+	conn, connEv, err := govpp.AsyncConnect(socketPath, 3, time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("async connect failed: %w", err)
 	}
@@ -33,11 +56,11 @@ func NewClient(socketPath string) (*Client, error) {
 	case e := <-connEv:
 		if e.State != core.Connected {
 			conn.Disconnect()
-			return nil, fmt.Errorf("connection failed: %v", e.Error)
+			return nil, fmt.Errorf("connection failed: %w", e.Error)
 		}
 	case <-time.After(10 * time.Second):
 		conn.Disconnect()
-		return nil, fmt.Errorf("connection timeout")
+		return nil, errors.New("connection timeout")
 	}
 
 	return &Client{
@@ -50,11 +73,11 @@ func (c *Client) NewStream(ctx context.Context) (api.Stream, error) {
 	defer c.mu.RUnlock()
 
 	if c.closed {
-		return nil, fmt.Errorf("vpp client closed")
+		return nil, errors.New("vpp client closed")
 	}
 
 	if c.conn == nil {
-		return nil, fmt.Errorf("vpp not connected")
+		return nil, errors.New("vpp not connected")
 	}
 
 	stream, err := c.conn.NewStream(ctx,
@@ -62,7 +85,8 @@ func (c *Client) NewStream(ctx context.Context) (api.Stream, error) {
 		core.WithReplySize(50),
 		core.WithReplyTimeout(10*time.Second))
 	if err != nil {
-		return nil, fmt.Errorf("create stream failed: %w", err)
+		logger.Error("new stream failed", zap.Error(err))
+		return nil, errors.New("create stream failed")
 	}
 
 	return stream, nil
@@ -73,7 +97,12 @@ func (c *Client) Do(ctx context.Context, fn func(stream api.Stream) error) error
 	if err != nil {
 		return err
 	}
-	defer stream.Close()
+	defer func(stream api.Stream) {
+		errStream := stream.Close()
+		if errStream != nil {
+			logger.Error("close stream failed", zap.Error(errStream))
+		}
+	}(stream)
 
 	return fn(stream)
 }
@@ -108,11 +137,17 @@ func (c *Client) IsConnected() bool {
 func (c *Client) SendMultiRequest(ctx context.Context, request api.Message) ([]api.Message, error) {
 	stream, err := c.NewStream(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("create stream: %w", err)
+		logger.Error("new stream failed", zap.Error(err))
+		return nil, errors.New("create stream")
 	}
-	defer stream.Close()
+	defer func(stream api.Stream) {
+		errStream := stream.Close()
+		if errStream != nil {
+			logger.Error("send request failed", zap.Error(errStream))
+		}
+	}(stream)
 
-	if err := stream.SendMsg(request); err != nil {
+	if err = stream.SendMsg(request); err != nil {
 		logger.Error("send request failed", zap.Error(err))
 		return nil, fmt.Errorf("send request: %w", err)
 	}
@@ -124,7 +159,7 @@ func (c *Client) SendMultiRequest(ctx context.Context, request api.Message) ([]a
 
 	var (
 		messages []api.Message
-		errors   []error
+		errs     []error
 	)
 
 	for {
@@ -135,14 +170,14 @@ func (c *Client) SendMultiRequest(ctx context.Context, request api.Message) ([]a
 		}
 		switch message.(type) {
 		case *memclnt.ControlPingReply:
-			if len(errors) > 0 {
-				return messages, fmt.Errorf("completed with %d errors: %v", len(errors), errors)
+			if len(errs) > 0 {
+				return messages, fmt.Errorf("completed with %d errs: %v", len(errs), errs)
 			}
 			return messages, nil
 		default:
 			// TODO: Retval check via reflection is suboptimal
 			if retval := getRetval(message); retval != 0 {
-				errors = append(errors, fmt.Errorf("%w:%s", api.RetvalToVPPApiError(retval), message))
+				errs = append(errs, fmt.Errorf("%w:%s", api.RetvalToVPPApiError(retval), message))
 				continue
 			}
 			messages = append(messages, message)
@@ -161,7 +196,7 @@ func getRetval(msg api.Message) int32 {
 	if v.Kind() == reflect.Struct {
 		f := v.FieldByName("Retval")
 		if f.IsValid() && f.Kind() == reflect.Int32 {
-			return int32(f.Int())
+			return int32(f.Int()) //nolint:gosec // value guaranteed to fit
 		}
 	}
 	return 0

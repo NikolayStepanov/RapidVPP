@@ -1,6 +1,7 @@
 package mapper
 
 import (
+	"errors"
 	"fmt"
 	"net"
 
@@ -41,7 +42,7 @@ func ConvertACLRule(aclRule domain.ACLRule) (acl_types.ACLRule, error) {
 
 func IPWithPrefixToTypes(prefix domain.IPWithPrefix) (ip_types.Prefix, error) {
 	if prefix.Address == "" {
-		return ip_types.Prefix{}, fmt.Errorf("empty ip address")
+		return ip_types.Prefix{}, errors.New("empty ip address")
 	}
 
 	ip := net.ParseIP(prefix.Address)
@@ -64,11 +65,10 @@ func IPWithPrefixToTypes(prefix domain.IPWithPrefix) (ip_types.Prefix, error) {
 }
 
 func IPWithPrefixFromTypes(prefix ip_types.Prefix) (domain.IPWithPrefix, error) {
-	var ip net.IP
-	ip = prefix.Address.ToIP()
+	ip := prefix.Address.ToIP()
 
 	if ip == nil {
-		return domain.IPWithPrefix{}, fmt.Errorf("invalid ip address")
+		return domain.IPWithPrefix{}, errors.New("invalid ip address")
 	}
 
 	return domain.IPWithPrefix{

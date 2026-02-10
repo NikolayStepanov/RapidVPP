@@ -36,6 +36,7 @@ func (r *AddRouteRequest) ToDomain() (*domain.Route, error) {
 	return &domain.Route{
 		Dst: domain.IPWithPrefix{
 			Address: ip.String(),
+			//nolint:gosec // ignore
 			Prefix:  uint8(prefix),
 		},
 		VRF:      r.VRF,

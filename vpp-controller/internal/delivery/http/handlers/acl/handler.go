@@ -25,11 +25,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		logger.Warn("Invalid request body", zap.Error(err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 	aclRules, err := ConvertRulesRequestToDomain(req.Rules)
 	if err != nil {
 		logger.Warn("Invalid request body", zap.Error(err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 	AclID, err := h.acl.Create(r.Context(), req.Name, aclRules)
 	if err != nil {
@@ -38,16 +40,17 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	if err := json.NewEncoder(w).Encode(AclID); err != nil {
+	if err := json.NewEncoder(w).Encode(IDToResponse(AclID)); err != nil {
 		logger.Error("Failed to encode response", zap.Error(err))
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 		return
 	}
+	w.WriteHeader(http.StatusCreated)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	var req UpdateRequest
+	
 	idStr := r.PathValue("id")
 	aclID, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
@@ -55,14 +58,16 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid index acl", http.StatusBadRequest)
 		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Warn("Invalid request body", zap.Error(err))
+	if errDecoder := json.NewDecoder(r.Body).Decode(&req); errDecoder != nil {
+		logger.Warn("Invalid request body", zap.Error(errDecoder))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 	aclRules, err := ConvertRulesRequestToDomain(req.Rules)
 	if err != nil {
 		logger.Warn("Invalid request body", zap.Error(err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 	id := domain.AclID(uint32(aclID))
 	err = h.acl.Update(r.Context(), id, aclRules)

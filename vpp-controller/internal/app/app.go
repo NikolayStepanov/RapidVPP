@@ -31,8 +31,8 @@ type App struct {
 	vppClient *vpp.Client
 }
 
-func NewApp(config *config.Config) (*App, error) {
-	VPPClient, err := vpp.NewClient(config.VPP.Socket)
+func NewApp(cfg *config.Config) (*App, error) {
+	VPPClient, err := vpp.NewClient(cfg.VPP.Socket)
 	if err != nil {
 		log.Fatalf("failed to create VPP client: %v", err)
 	}
@@ -44,10 +44,10 @@ func NewApp(config *config.Config) (*App, error) {
 
 	services := service.NewServices(infoService, interfaceService, IPService, aclService)
 	handler := handlers.NewHandler(infoService, interfaceService, IPService, aclService)
-	server := server.NewServer(config, mw.LoggerMiddleware(handler))
+	appServer := server.NewServer(cfg, mw.LoggerMiddleware(handler))
 	return &App{
-		config:    config,
-		server:    server,
+		config:    cfg,
+		server:    appServer,
 		handler:   handler,
 		vppClient: VPPClient,
 		services:  services,
@@ -60,7 +60,12 @@ func Run() {
 	defer cancel()
 
 	logger.InitLogger(&cfg.Logger)
-	defer logger.Sync()
+	defer func() {
+		err := logger.Sync()
+		if err != nil {
+			log.Fatalf("failed to sync logger: %v", err)
+		}
+	}()
 	watcherLoggerFile := logger.ObserveLoggerConfigFile(ctx, cfg)
 	defer func(watcherLoggerFile *fsnotify.Watcher) {
 		err := watcherLoggerFile.Close()
@@ -68,6 +73,10 @@ func Run() {
 			panic(err)
 		}
 	}(watcherLoggerFile)
+	errVppClient := vpp.InitClient(&cfg.VPP)
+	if errVppClient != nil {
+		logger.Fatal("failed to init VPP client")
+	}
 
 	app, err := NewApp(cfg)
 	if err != nil {
@@ -82,8 +91,8 @@ func Run() {
 
 	go func() {
 		defer cancel()
-		if err := app.server.Run(); err != nil {
-			logger.Error("error occurred while running http server", zap.Error(err))
+		if errRun := app.server.Run(); errRun != nil {
+			logger.Error("error occurred while running http server", zap.Error(errRun))
 		}
 	}()
 	logger.Info("RapidVPP is running")
@@ -92,14 +101,13 @@ func Run() {
 	logger.Info("shutting down server")
 	ctxShutdown, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancelShutdown()
+
 	wgShutdown := sync.WaitGroup{}
-	wgShutdown.Add(1)
-	go func() {
-		defer wgShutdown.Done()
+	wgShutdown.Go(func() {
 		if err = app.server.Stop(ctxShutdown); err != nil {
 			logger.Error("error occurred on server shutting down", zap.Error(err))
 		}
-	}()
+	})
 	wgShutdown.Wait()
 	logger.Info("RapidVPP stopped")
 }

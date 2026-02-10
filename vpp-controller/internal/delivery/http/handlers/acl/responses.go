@@ -1,12 +1,12 @@
 package acl
 
-type ACLResponse struct {
+type Response struct {
 	ID    uint32          `json:"id"`
 	Name  string          `json:"name"`
 	Rules []RulesResponse `json:"rules"`
 }
 type ListACLResponse struct {
-	ACLs []ACLResponse `json:"acls"`
+	ACLs []Response `json:"acls"`
 }
 type RulesResponse struct {
 	Action        uint8        `json:"action"`
@@ -19,4 +19,8 @@ type RulesResponse struct {
 	DstPortHigh   uint16       `json:"dst_port_high"`
 	TCPFlagsMask  uint8        `json:"tcp_flags_mask"`
 	TCPFlagsValue uint8        `json:"tcp_flags_value"`
+}
+
+type IDResponse struct {
+	ID    uint32          `json:"id"`
 }

@@ -13,10 +13,12 @@ import (
 	"github.com/NikolayStepanov/RapidVPP/internal/domain"
 	"github.com/NikolayStepanov/RapidVPP/internal/infrastructure/vpp"
 	"github.com/NikolayStepanov/RapidVPP/internal/mapper"
+	"github.com/NikolayStepanov/RapidVPP/pkg/logger"
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/fib_types"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
+	"go.uber.org/zap"
 )
 
 var systemPrefixes = []netip.Prefix{
@@ -43,7 +45,6 @@ func NewService(client *vpp.Client) *Service {
 			data: make(map[uint32]*domain.VRFEntry),
 		},
 	}
-
 }
 
 func (s *Service) InitVRFCache(ctx context.Context) error {
@@ -60,7 +61,7 @@ func (s *Service) InitVRFCache(ctx context.Context) error {
 func (s *Service) dumpAllVPPVRF(ctx context.Context) ([]domain.VRF, error) {
 	var vrfList []domain.VRF
 
-	converter := func(msg api.Message) (interface{}, bool) {
+	converter := func(msg api.Message) (any, bool) {
 		tbl, ok := msg.(*ip.IPTableDetails)
 		if !ok {
 			return nil, false
@@ -122,13 +123,12 @@ func IsSystemRoute(details *ip.IPRouteDetails) bool {
 			fib_types.FIB_API_PATH_TYPE_LOCAL,
 			fib_types.FIB_API_PATH_TYPE_INTERFACE_RX:
 			return true
+		default:
+			// intentionally ignored
 		}
 	}
-	if IsIPv6SystemRoute(details.Route.Prefix) {
-		return true
-	}
 
-	return false
+	return IsIPv6SystemRoute(details.Route.Prefix)
 }
 
 func IsIPv6SystemRoute(pfx ip_types.Prefix) bool {
@@ -138,10 +138,10 @@ func IsIPv6SystemRoute(pfx ip_types.Prefix) bool {
 
 	ip6 := pfx.Address.Un.GetIP6().ToIP()
 	addr := netip.AddrFrom16([16]byte(ip6))
-	prefixLen := pfx.Len
+	prefixLen := int(pfx.Len)
 
 	for _, sys := range systemPrefixes {
-		if sys.Contains(addr) && prefixLen >= uint8(sys.Bits()) {
+		if sys.Contains(addr) && prefixLen >= sys.Bits() {
 			return true
 		}
 	}
@@ -174,6 +174,7 @@ func buildRouteRequest(route *domain.Route, paths []fib_types.FibPath) *ip.IPRou
 				Address: ip_types.NewAddress(net.ParseIP(route.Dst.Address)),
 				Len:     route.Dst.Prefix,
 			},
+			//nolint:gosec // ignore
 			NPaths: uint8(len(paths)),
 			Paths:  paths,
 		},
@@ -195,6 +196,7 @@ func (s *Service) DeleteRoute(ctx context.Context, route *domain.Route) error {
 				Address: ip_types.NewAddress(net.ParseIP(route.Dst.Address)),
 				Len:     route.Dst.Prefix,
 			},
+			//nolint:gosec // ignore
 			NPaths: uint8(len(paths)),
 			Paths:  paths,
 		},
@@ -243,7 +245,9 @@ func (s *Service) ListRoutes(ctx context.Context, vrf uint32) ([]domain.Route, e
 		return nil, fmt.Errorf("failed to dump IPv6 routes: %w", err)
 	}
 
-	allRoutes := append(routesIPv4, routesIPv6...)
+	allRoutes := make([]domain.Route, 0, len(routesIPv4)+len(routesIPv6))
+	allRoutes = append(allRoutes, routesIPv4...)
+	allRoutes = append(allRoutes, routesIPv6...)
 
 	return allRoutes, nil
 }
@@ -303,7 +307,12 @@ func (s *Service) CreateVRF(ctx context.Context, id uint32, name string) error {
 
 	_, err = vpp.DoRequest[*ip.IPTableAddDel, *ip.IPTableAddDelReply](s.client, ctx, ipv6Req)
 	if err != nil {
-		defer s.deleteVRF(ctx, id, name, false)
+		defer func(s *Service, ctx context.Context, id uint32, name string, isIPv6 bool) {
+			errDelete := s.deleteVRF(ctx, id, name, isIPv6)
+			if errDelete != nil {
+				logger.Error("do request failed", zap.Error(errDelete))
+			}
+		}(s, ctx, id, name, false)
 		return fmt.Errorf("failed to create IPv6 VRF table: %w", err)
 	}
 	s.addOrUpdateVRFCache(id, name)
@@ -425,7 +434,7 @@ func (s *Service) collectIPRoutes(ctx context.Context, vrfMap map[uint32]*domain
 		},
 	}
 
-	converter := func(msg api.Message) (interface{}, bool) {
+	converter := func(msg api.Message) (any, bool) {
 		details, ok := msg.(*ip.IPRouteDetails)
 		if !ok {
 			return nil, false

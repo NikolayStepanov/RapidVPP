@@ -11,6 +11,7 @@ import (
 	"github.com/NikolayStepanov/RapidVPP/internal/service/vpp/interfaces"
 	"github.com/NikolayStepanov/RapidVPP/pkg/logger"
 	"go.uber.org/zap"
+	"golang.org/x/net/context"
 )
 
 type Handler struct {
@@ -22,14 +23,14 @@ func NewHandler(inter service.Interface) *Handler {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	interfaces, err := h.inter.List(r.Context())
+	interfacesList, err := h.inter.List(r.Context())
 	if err != nil {
 		logger.Error("Failed to get list interfaces", zap.Error(err))
 		http.Error(w, "Failed to get list interfaces", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(interfaces); err != nil {
+	if err := json.NewEncoder(w).Encode(interfacesList); err != nil {
 		logger.Error("Failed to encode response", zap.Error(err))
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 		return
@@ -61,9 +62,10 @@ func (h *Handler) SetInterfaceState(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid index interface", http.StatusBadRequest)
 		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Warn("Invalid request body", zap.Error(err))
+	if errDecoder := json.NewDecoder(r.Body).Decode(&req); errDecoder != nil {
+		logger.Warn("Invalid request body", zap.Error(errDecoder))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 
 	err = h.inter.SetInterfaceAdminState(r.Context(), uint32(ifIndex), req.AdminUp)
@@ -103,11 +105,12 @@ func (h *Handler) AddInterfaceIP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid index interface", http.StatusBadRequest)
 		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Warn("Invalid request body", zap.Error(err))
+	if errDecoder := json.NewDecoder(r.Body).Decode(&req); errDecoder != nil {
+		logger.Warn("Invalid request body", zap.Error(errDecoder))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
-	IPWithPrefix := domain.IPWithPrefix{req.Address, req.Prefix}
+	IPWithPrefix := domain.IPWithPrefix{Address: req.Address, Prefix: req.Prefix}
 	err = h.inter.SetInterfaceIP(r.Context(), uint32(ifIndex), IPWithPrefix)
 	switch {
 	case errors.Is(err, interfaces.ErrNotFound):
@@ -129,54 +132,47 @@ func (h *Handler) AddInterfaceIP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) AttachACL(w http.ResponseWriter, r *http.Request) {
-	var req AttachACLRequest
+func (h *Handler) handleACLAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	req aclActionRequest,
+	action func(ctx context.Context, ifIndex uint32, acl uint32, dir uint8) error,
+	errMsg string,
+) {
 	idStr := r.PathValue("id")
+
 	ifIndex, err := strconv.ParseUint(idStr, 10, 32)
 	if err != nil {
 		logger.Warn("Invalid index interface in request", zap.String("id", idStr), zap.Error(err))
 		http.Error(w, "Invalid index interface", http.StatusBadRequest)
 		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
 		logger.Warn("Invalid request body", zap.Error(err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
 
-	err = h.inter.AttachACL(r.Context(), uint32(ifIndex), req.AclId, req.Direction)
-	if err != nil {
-		logger.Error("Failed to attach ACL interface", zap.Error(err))
-		http.Error(w, "Failed to attach ACL interface", http.StatusInternalServerError)
+	acl, dir := req.GetACL()
+
+	if err := action(r.Context(), uint32(ifIndex), acl, dir); err != nil {
+		logger.Error(errMsg, zap.Error(err))
+		http.Error(w, errMsg, http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) AttachACL(w http.ResponseWriter, r *http.Request) {
+	var req AttachACLRequest
+	h.handleACLAction(w, r, &req, h.inter.AttachACL, "Failed to attach ACL interface")
+}
+
 func (h *Handler) DetachACL(w http.ResponseWriter, r *http.Request) {
 	var req DetachACLRequest
-
-	idStr := r.PathValue("id")
-	ifIndex, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		logger.Warn("Invalid index interface in request", zap.String("id", idStr), zap.Error(err))
-		http.Error(w, "Invalid index interface", http.StatusBadRequest)
-		return
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Warn("Invalid request body", zap.Error(err))
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-	}
-
-	err = h.inter.DetachACL(r.Context(), uint32(ifIndex), req.AclId, req.Direction)
-	if err != nil {
-		logger.Error("Failed to detach ACL interface", zap.Error(err))
-		http.Error(w, "Failed to detach ACL interface", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	h.handleACLAction(w, r, &req, h.inter.DetachACL, "Failed to detach ACL interface")
 }
 
 func (h *Handler) ListACL(w http.ResponseWriter, r *http.Request) {

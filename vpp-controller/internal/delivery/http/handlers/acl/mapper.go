@@ -1,6 +1,7 @@
 package acl
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/NikolayStepanov/RapidVPP/internal/domain"
@@ -8,7 +9,7 @@ import (
 
 func ConvertRulesRequestToDomain(rules []RulesRequest) ([]domain.ACLRule, error) {
 	if len(rules) == 0 {
-		return nil, fmt.Errorf("rules list is empty")
+		return nil, errors.New("rules list is empty")
 	}
 
 	out := make([]domain.ACLRule, 0, len(rules))
@@ -38,7 +39,7 @@ func ConvertRulesRequestToDomain(rules []RulesRequest) ([]domain.ACLRule, error)
 	return out, nil
 }
 
-func AclInfoToResponse(info domain.ACLInfo) ACLResponse {
+func InfoToResponse(info domain.ACLInfo) Response {
 	rules := make([]RulesResponse, len(info.Rules))
 
 	for i, r := range info.Rules {
@@ -56,17 +57,21 @@ func AclInfoToResponse(info domain.ACLInfo) ACLResponse {
 		}
 	}
 
-	return ACLResponse{
+	return Response{
 		ID:    uint32(info.ID),
 		Name:  info.Name,
 		Rules: rules,
 	}
 }
 
-func InfosToResponse(acls []domain.ACLInfo) []ACLResponse {
-	responses := make([]ACLResponse, len(acls))
+func InfosToResponse(acls []domain.ACLInfo) []Response {
+	responses := make([]Response, len(acls))
 	for i, acl := range acls {
-		responses[i] = AclInfoToResponse(acl)
+		responses[i] = InfoToResponse(acl)
 	}
 	return responses
+}
+
+func IDToResponse(id domain.AclID) IDResponse{
+	return IDResponse{uint32(id)}
 }

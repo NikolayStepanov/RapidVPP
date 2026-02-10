@@ -10,6 +10,7 @@ import (
 	"github.com/NikolayStepanov/RapidVPP/internal/service"
 	"github.com/NikolayStepanov/RapidVPP/pkg/logger"
 	"go.uber.org/zap"
+	"golang.org/x/net/context"
 )
 
 type Handler struct {
@@ -20,48 +21,54 @@ func NewHandler(ip service.IP) *Handler {
 	return &Handler{ip: ip}
 }
 
-func (h *Handler) AddRoute(w http.ResponseWriter, r *http.Request) {
-	var req AddRouteRequest
-
+func (h *Handler) handleRouteAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	req AddRouteRequest,
+	action func(ctx context.Context, route *domain.Route) error,
+	successStatus int,
+	failMsg string,
+) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		logger.Warn("Invalid request body", zap.Error(err))
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
 	}
+
 	route, err := req.ToDomain()
 	if err != nil {
-		logger.Error("Failed to add route", zap.Error(err))
-		http.Error(w, "Failed to add route", http.StatusBadRequest)
+		logger.Error(failMsg, zap.Error(err))
+		http.Error(w, failMsg, http.StatusBadRequest)
 		return
 	}
-	err = h.ip.AddRoute(r.Context(), route)
-	if err != nil {
-		logger.Error("Failed to add route", zap.Error(err))
-		http.Error(w, "Failed to add route", http.StatusInternalServerError)
+
+	if err := action(r.Context(), route); err != nil {
+		logger.Error(failMsg, zap.Error(err))
+		http.Error(w, failMsg, http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+
+	w.WriteHeader(successStatus)
+}
+
+func (h *Handler) AddRoute(w http.ResponseWriter, r *http.Request) {
+	var req AddRouteRequest
+	h.handleRouteAction(
+		w, r, req,
+		h.ip.AddRoute,
+		http.StatusOK,
+		"Failed to add route",
+	)
 }
 
 func (h *Handler) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 	var req AddRouteRequest
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Warn("Invalid request body", zap.Error(err))
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-	}
-	route, err := req.ToDomain()
-	if err != nil {
-		logger.Error("Failed to delete route", zap.Error(err))
-		http.Error(w, "Failed to delete route", http.StatusBadRequest)
-		return
-	}
-	err = h.ip.DeleteRoute(r.Context(), route)
-	if err != nil {
-		logger.Error("Failed to delete route", zap.Error(err))
-		http.Error(w, "Failed to delete route", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	h.handleRouteAction(
+		w, r, req,
+		h.ip.DeleteRoute,
+		http.StatusNoContent,
+		"Failed to delete route",
+	)
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +132,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 
 	dst := domain.IPWithPrefix{
 		Address: ip.String(),
+		//nolint:gosec // ignore
 		Prefix:  uint8(ones),
 	}
 
