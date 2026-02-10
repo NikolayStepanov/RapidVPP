@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"strconv"
 
+	"context"
+
 	"github.com/NikolayStepanov/RapidVPP/internal/domain"
 	"github.com/NikolayStepanov/RapidVPP/internal/service"
 	"github.com/NikolayStepanov/RapidVPP/internal/service/vpp/interfaces"
 	"github.com/NikolayStepanov/RapidVPP/pkg/logger"
 	"go.uber.org/zap"
-	"golang.org/x/net/context"
 )
 
 type Handler struct {
